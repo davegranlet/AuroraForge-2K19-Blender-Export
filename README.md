@@ -6,8 +6,10 @@ directly.
 
 Version 1.1.0 added the **skinned character mesh path**: build the 2K19 body
 from an extracted YOBJ, attach the motion, and write a combined GLB, FBX or
-`.blend`. Version 1.2.0 adds optional **spring-bone cloth** and **2K19 hair**
-(`Hair_bXX` / `M_Hair`).
+`.blend`. Version 1.2.0 added optional **spring-bone cloth** and **2K19 hair**
+(`Hair_bXX` / `M_Hair`). Version 1.3.0 adds **local texture import** from the
+user's own extracted PAC packs (`0000000A.bin` / `0000000C.bin`) or DDS/PNG
+folders.
 
 > **The motion exporter produces `.glb`, not `.fbx`.** Blender imports the
 > `.glb` natively. The mesh importer can write `.glb`, `.fbx`, or `.blend`
@@ -85,7 +87,7 @@ What it does:
   and root motion frame-for-frame.
 - Writes combined GLB/FBX/`.blend` output in metres.
 
-Version 1.2.0 adds:
+Version 1.2.0 added:
 
 - **Cloth spring mode** (`--cloth --cloth-meshes ...`): per-mesh helper chains
   with blended body anchors, baked into joint animation.
@@ -93,12 +95,21 @@ Version 1.2.0 adds:
   `M_Hair` mesh and solves the `Hair_bXX` tree with roots pinned to `J_Head`.
 - Combined cloth+hair output when both flags are supplied.
 
+Version 1.3.0 adds:
+
+- **Local texture import** (`--textures <extracted PAC folder or DDS folder>`):
+  reads the user's texture packs, maps base colour, normal and alpha, and
+  embeds them in the GLB.
+- `--pack-textures` for packed `.blend` output.
+- `yCS_hair` 16-byte UV handling and texture-name/material-slot mapping.
+
 Verified: body rig 23 mesh parts / 25,026 vertices / 89 bones; cloth
 `ch10002` 44 chains / 118 bones / 421 joints; hair `ch11202` 110 hair bones /
-48 roots / 249 joints. All three GLBs are 2,421 frames and validate with
-**0 errors**; FBX re-imports with the mesh and action. Textures are not
-included (they live in the PAC); materials and UVs are preserved for manual
-texturing.
+48 roots / 249 joints; textured hair GLB 40,885,264 bytes with 18 images.
+All GLBs are 2,421 frames and validate with **0 errors**; FBX re-imports with
+the mesh and action. **No game textures are shipped in this repository or the
+release ZIP**; the tool reads user-local files and the output must not be
+redistributed.
 
 Full instructions, limitations and troubleshooting:
 [`docs/MESH-WORKFLOW.md`](docs/MESH-WORKFLOW.md).

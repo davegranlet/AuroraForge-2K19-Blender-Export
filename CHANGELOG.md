@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0 – 2026-12-02
+
+- Added local texture import: `--textures <PAC extraction folder | texture
+  pack .bin | DDS/PNG folder>`.
+- Parses 2K19 texture packs (`0000000A.bin` / `0000000C.bin`): 32-byte entries
+  with embedded DDS, name -> bytes.
+- Maps YOBJ texture tables and material slots to base colour, normal and alpha.
+- Added hair/eyelash alpha handling and `--pack-textures`.
+- No game textures are included in the source or release ZIP; textured output
+  is user-local and must not be redistributed.
+- Verified on `ch11202`: 2 packs, 33 entries, 18 images, 16 materials, 0
+  missing; full textured GLB 40,885,264 bytes, 2,421 frames, 0 validator
+  errors.
+
 ## 1.2.0 – 2026-12-02
 
 - Added spring-bone cloth for selected garment/accessory meshes:

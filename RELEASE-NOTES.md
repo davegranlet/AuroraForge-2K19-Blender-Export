@@ -1,6 +1,30 @@
-# Aurora Forge – WWE 2K19 Motion → Blender 1.2.0
+# Aurora Forge – WWE 2K19 Motion → Blender 1.3.0
 
-1.2.0 adds **spring-bone cloth** and **2K19 hair** to the character mesh path.
+1.3.0 adds **local texture import** on top of the 1.2.0 cloth and hair paths.
+
+## Textures
+
+```powershell
+blender --background --python blender/aurora_2k19_yobj.py -- `
+  --yobj "00000000.yobj" --hair-yobj "00002715.yobj" `
+  --animation "Victory_6100.glb" `
+  --textures "C:\extract\ch11202" `
+  --out "character-victory-textured.glb"
+```
+
+`--textures` accepts a PAC extraction folder containing `0000000A.bin` /
+`0000000C.bin` texture packs, a single texture-pack `.bin`, or a folder of
+DDS/PNG textures. The importer maps the YOBJ texture names and material slots
+to base colour, normal and alpha. `--pack-textures` packs images into `.blend`
+output.
+
+Verified on `ch11202`: 2 packs, 33 entries, 18 images, 16 materials, 0
+missing. Full textured GLB: 40,885,264 bytes, 249 joints, 2,421 frames, 0
+validator errors.
+
+**No game textures are included.** The tool reads files you already own. A
+textured GLB/FBX contains game-derived assets; keep it local and do not
+redistribute it.
 
 ## Cloth
 
@@ -52,8 +76,9 @@ bones / 26 meshes.
 - Cloth mesh selection is character-specific. The verified `ch10002` indices
   are `2,3,5,18,19`; the equivalent indices on `ch11202` are shirt/pants parts
   and are not a safe cloth selection.
-- Textures are not included; materials and UVs are preserved for manual
-  texturing, including `yCS_hair` 16-byte UVs.
+- Texture packs use a 32-byte-entry DDS container; `OneTexBin` base-model
+  manifests are not decoded yet. Point `--textures` at extracted DDS/PNG files
+  for those characters. No game textures are shipped; output is user-local.
 
 ## Download
 

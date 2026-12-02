@@ -20,6 +20,7 @@ import math
 import os
 import struct
 import sys
+import tempfile
 from collections import defaultdict
 
 import bpy
@@ -85,6 +86,8 @@ class Yobj:
         self.skeleton = read_u32(self.data, 0x28, self.endian) + self.START
         self.materials = read_u32(self.data, 0x30, self.endian) + self.START
         self.material_count = read_u32(self.data, 0x34, self.endian)
+        self.texture_names = self._read_texture_names()
+        self.material_texture_indices = self._read_material_texture_indices()
         self.palette = self._read_bone_palette()
         self.bones = self._read_bones()
         self.bone_world = self._bone_world_matrices()
@@ -149,6 +152,29 @@ class Yobj:
             at = self.materials + i * self.MATERIAL_STRIDE
             names.append(read_name(self.data, at, 16) or ("Material_%d" % i))
         return names
+
+    def _read_texture_names(self):
+        offset = read_u32(self.data, 0x2C, self.endian)
+        if not offset:
+            return []
+        start = offset + self.START
+        end = self.materials
+        if end <= start:
+            return []
+        names = []
+        for at in range(start, end, 16):
+            name = read_name(self.data, at, 16)
+            if name:
+                names.append(name)
+        return names
+
+    def _read_material_texture_indices(self):
+        indices = []
+        for i in range(self.material_count):
+            at = self.materials + i * self.MATERIAL_STRIDE + 16
+            extras = [read_u32(self.data, at + j * 4, self.endian) for j in range(4)]
+            indices.append(extras[2])
+        return indices
 
     def mesh_headers(self):
         for i in range(self.mesh_count):
@@ -398,6 +424,189 @@ def create_materials(model):
             bsdf.inputs["Roughness"].default_value = 0.62
         materials.append(mat)
     return materials
+
+
+MATERIAL_TEXTURE_BASE = {
+    "M_Head": "head",
+    "M_Body": "all_color",
+    "M_Hair": "hair",
+    "M_EYE": "eye",
+    "M_transB_eyesha": "eyelash",
+    "M_Shoes": "shoes",
+    "M_Tops": "tops",
+    "M_Bottoms": "bottoms",
+    "M_Pierce": "pierce",
+    "M_Underwear": "all_color",
+    "M_L_Kneepad": "all_color",
+    "M_R_Kneepad": "all_color",
+    "M_Head_Caruncle": "head",
+    "M_LowHead": "head",
+    "M_LowEyeSh": "eyelash",
+    "M_MouthBag": "head",
+    "M_Teeth": "head",
+    "M_Tongue": "head",
+}
+
+
+def parse_texture_pack(path):
+    """Read a 2K19 texture pack (`count`, 32-byte entries, embedded DDS)."""
+    try:
+        data = open(path, "rb").read()
+    except OSError:
+        return {}
+    if len(data) < 20 or data[:8] == b"OneTexBin":
+        return {}
+    count = struct.unpack_from("<I", data, 0)[0]
+    if not 0 < count < 4096:
+        return {}
+    sources = {}
+    for index in range(count):
+        at = 16 + index * 32
+        if at + 32 > len(data):
+            break
+        name = data[at:at + 16].split(b"\0", 1)[0].decode("latin1", "replace").strip()
+        if not name or data[at + 16:at + 20] != b"dds\0":
+            continue
+        size, offset = struct.unpack_from("<II", data, at + 20)
+        if size < 128 or offset + size > len(data):
+            continue
+        if data[offset:offset + 4] != b"DDS ":
+            continue
+        sources[name.lower()] = data[offset:offset + size]
+    return sources
+
+
+def collect_texture_sources(path):
+    sources = {}
+    packs = 0
+    if os.path.isfile(path):
+        lower = path.lower()
+        if lower.endswith(".bin"):
+            found = parse_texture_pack(path)
+            if found:
+                sources.update(found)
+                packs += 1
+        elif lower.endswith((".dds", ".png", ".tga", ".jpg", ".jpeg")):
+            sources[os.path.splitext(os.path.basename(path))[0].lower()] = path
+    elif os.path.isdir(path):
+        for root, _dirs, files in os.walk(path):
+            for filename in files:
+                full = os.path.join(root, filename)
+                lower = filename.lower()
+                if lower.endswith(".bin"):
+                    found = parse_texture_pack(full)
+                    if found:
+                        sources.update(found)
+                        packs += 1
+                elif lower.endswith((".dds", ".png", ".tga", ".jpg", ".jpeg")):
+                    sources[os.path.splitext(filename)[0].lower()] = full
+    return sources, packs
+
+
+def load_texture_image(name, source, cache_dir, non_color=False):
+    if isinstance(source, (bytes, bytearray)):
+        safe = "".join(char if char.isalnum() or char in "-_." else "_" for char in name)
+        path = os.path.join(cache_dir, safe + ".dds")
+        with open(path, "wb") as handle:
+            handle.write(source)
+    else:
+        path = source
+    image = bpy.data.images.load(path, check_existing=False)
+    image.name = "TEX_" + name
+    image.colorspace_settings.name = "Non-Color" if non_color else "sRGB"
+    return image
+
+
+def material_texture_names(model, index):
+    name = model.material_names()[index]
+    base = MATERIAL_TEXTURE_BASE.get(name)
+    if not base:
+        texture_index = model.material_texture_indices[index]
+        if 0 <= texture_index < len(model.texture_names):
+            base = model.texture_names[texture_index]
+        if not base:
+            base = name[2:] if name.startswith("M_") else name
+    base = base.lower()
+    if base.startswith("swtbm_"):
+        base = base[6:]
+    bases = [base, base + "_mr", base + "_color", base + "_d", base + "_albedo"]
+    normal_bases = [base, base.replace("_mr", "")]
+    if base == "all_color":
+        normal_bases.append("all")
+    normals = []
+    for normal_base in normal_bases:
+        normals.extend([normal_base + "_n", normal_base + "_normal"])
+    return bases, normals
+
+
+def apply_textures(model, sources, cache_dir, applied, image_cache):
+    applied_materials = []
+    missing = []
+    for index, name in enumerate(model.material_names()):
+        if name in applied:
+            continue
+        material = bpy.data.materials.get(name)
+        if material is None or not material.use_nodes:
+            continue
+        bases, normals = material_texture_names(model, index)
+        base_name = next((candidate for candidate in bases if candidate in sources), None)
+        if base_name is None:
+            missing.append(name)
+            continue
+        image = image_cache.get(base_name)
+        if image is None:
+            try:
+                image = load_texture_image(base_name, sources[base_name], cache_dir)
+                image_cache[base_name] = image
+            except Exception:
+                missing.append(name)
+                continue
+        tree = material.node_tree
+        bsdf = tree.nodes.get("Principled BSDF")
+        if bsdf is None:
+            continue
+        texture = tree.nodes.new("ShaderNodeTexImage")
+        texture.name = "BaseColor_" + base_name
+        texture.label = base_name
+        texture.image = image
+        texture.location = (-380, 180)
+        tree.links.new(texture.outputs["Color"], bsdf.inputs["Base Color"])
+        if name in {"M_Hair", "M_transB_eyesha"}:
+            tree.links.new(texture.outputs["Alpha"], bsdf.inputs["Alpha"])
+            try:
+                material.blend_method = "HASHED"
+            except Exception:
+                pass
+            try:
+                material.surface_render_method = "DITHERED"
+            except Exception:
+                pass
+        normal_name = next((candidate for candidate in normals if candidate in sources), None)
+        if normal_name:
+            normal_image = image_cache.get(normal_name)
+            if normal_image is None:
+                try:
+                    normal_image = load_texture_image(normal_name, sources[normal_name],
+                                                      cache_dir, non_color=True)
+                    image_cache[normal_name] = normal_image
+                except Exception:
+                    normal_image = None
+            if normal_image is not None:
+                normal_texture = tree.nodes.new("ShaderNodeTexImage")
+                normal_texture.name = "Normal_" + normal_name
+                normal_texture.label = normal_name
+                normal_texture.image = normal_image
+                normal_texture.location = (-380, -260)
+                normal_map = tree.nodes.new("ShaderNodeNormalMap")
+                normal_map.location = (-160, -260)
+                tree.links.new(normal_texture.outputs["Color"], normal_map.inputs["Color"])
+                tree.links.new(normal_map.outputs["Normal"], bsdf.inputs["Normal"])
+        material["aurora_base_texture"] = base_name
+        if normal_name:
+            material["aurora_normal_texture"] = normal_name
+        applied.add(name)
+        applied_materials.append(name)
+    return applied_materials, missing
 
 
 # Small rigid face parts whose single-bone weights are easily mis-resolved by
@@ -1184,6 +1393,8 @@ def main():
     parser.add_argument("--hair-damping", type=float, default=0.88)
     parser.add_argument("--hair-iterations", type=int, default=1)
     parser.add_argument("--hair-gravity", type=float, default=0.0)
+    parser.add_argument("--textures")
+    parser.add_argument("--pack-textures", action="store_true")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -1252,6 +1463,38 @@ def main():
     if args.list_meshes:
         print("AURORA_MESHES " + json.dumps(report["meshInfo"]))
         return
+
+    if args.textures:
+        sources, pack_count = collect_texture_sources(args.textures)
+        if sources:
+            cache_dir = tempfile.mkdtemp(prefix="auroraforge-textures-")
+            applied = set()
+            image_cache = {}
+            texture_report = {
+                "source": os.path.abspath(args.textures),
+                "packs": pack_count,
+                "available": len(sources),
+                "images": [],
+                "materials": [],
+                "missing": [],
+            }
+            for texture_model in [model] + ([hair_model] if hair_model is not None else []):
+                materials, missing = apply_textures(
+                    texture_model, sources, cache_dir, applied, image_cache)
+                texture_report["materials"].extend(materials)
+                texture_report["missing"].extend(missing)
+            texture_report["images"] = sorted(image_cache.keys())
+            report["textures"] = texture_report
+            if args.pack_textures:
+                bpy.ops.file.pack_all()
+        else:
+            report["textures"] = {
+                "source": os.path.abspath(args.textures),
+                "packs": 0,
+                "available": 0,
+                "materials": [],
+                "missing": ["no DDS texture packs found"],
+            }
 
     if args.animation:
         report["animation"] = retarget_animation(source, arm, model, args.fps, args.max_frames)
