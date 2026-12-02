@@ -1,39 +1,46 @@
-# Aurora Forge — WWE 2K19 Motion → Blender 1.0.0
+# Aurora Forge – WWE 2K19 Motion → Blender 1.1.0
 
-Standalone exporter that turns a decoded WWE 2K19 YANM motion `.bin` into a
-Blender-importable **glTF 2.0 `.glb`**.
+The 1.1.0 release adds the **skinned character mesh** path.
 
-## Download
+## What's new
 
-- **Website:** <https://auroraforge.live/blender-export.html>
-- **Windows portable ZIP** (includes Node runtime):
-  `AuroraForge-2K19-Blender-Export-1.0.0.zip`
-- **Full source:** this repository.
+`blender/aurora_2k19_yobj.py` builds a WWE 2K19 character from a PAC extracted
+to YOBJ, attaches an Aurora motion `.glb`, and writes a combined **GLB, FBX or
+`.blend`** file.
 
-## Quick start
+- Reads 2K15-2K19 YOBJ geometry, skeleton, skin weights, materials and UVs.
+- Builds an 89-bone deform rig. Parentless cloth helpers are remapped onto the
+  body so sleeves and cloth follow the pose instead of exploding.
+- Retargets the 71-track Aurora motion by bone name. Source frame count, 60 fps
+  timing and root motion are preserved frame-for-frame.
+- Writes in metres. No game data is included.
 
-1. Extract the ZIP.
-2. Get a decoded 2K19 `.bin` with the free Aurora Forge app:
-   <https://auroraforge.live/downloads/2-series/windows> →
-   **Animation Converter → Extract 2K19 animations only**.
-3. Drag the `.bin` onto **`Export-2K19-To-Blender.cmd`**.
-4. Open `output\<name>.glb` in Blender (set Frame Rate to 60 first).
+```powershell
+blender --background --python blender/aurora_2k19_yobj.py -- `
+  --yobj "C:\extract\ch10002\00000000.yobj" `
+  --animation "C:\export\Victory_6100.glb" `
+  --out "C:\export\ch10002-victory.glb"
+```
 
-The export contains the skeleton animation, not a character mesh.
+## Verified
 
-## What it preserves
+- Real 2K19 character + Victory 6100 motion
+- 23 mesh parts, 25,026 vertices, 45,154 triangles, 89 bones
+- 2,421 animation frames at 60 fps; 68/71 named source bones mapped
+- glTF Validator: **0 errors**, 23 `UNUSED_OBJECT` warnings for retained UVs
+- FBX re-imported into Blender 4.5.2: 23 meshes, 89 bones, action range
+  1..2421
 
-- Source frame count and timing, no resampling
-- Root motion and every source track
-- Verified 2K19 body/facial names
-- `0x4300`/`0x5300` placement rotation + translation + auxiliary
-- Full JSON report and per-frame IR
+## Notes
 
-## Verification
+- Textures are **not** included; materials and UVs are preserved for manual
+  texturing. The 23 validator warnings are the unused `TEXCOORD_0` attributes.
+- Loose cloth is approximated by skinning; there is no runtime cloth physics.
+- The motion input must be an Aurora skeleton-only `.glb`; generic glTF clips
+  with a different bind convention are not supported.
+- 1.0.0 remains available for the skeleton-only animation workflow.
 
-- 37 automated tests across the exporter, PAC pipeline, parser and decoder
-- Victory 6100: 71/71 semantic tracks, 2,421 samples at 60 fps
-- Khronos glTF Validator: 0 errors, 0 warnings
-- Blender 4.5.2 LTS: 71 bones, 497 pose curves, 1,203,237 keyframes
+Full instructions: `docs/MESH-WORKFLOW.md`.  
+Source and downloads: <https://auroraforge.live/blender-export.html>
 
 License: **GPL-3.0-or-later**. No game data is included.

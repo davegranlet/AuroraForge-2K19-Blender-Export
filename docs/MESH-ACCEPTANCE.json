@@ -1,0 +1,73 @@
+{
+  "schema": "aurora-forge/2k19-mesh-acceptance/v1",
+  "product": "AuroraForge 2K19 Blender Export 1.1.0",
+  "verifiedAt": "2026-12-02",
+  "source": {
+    "character": "WWE 2K19 ch10002 PAC -> 00000000.yobj",
+    "motion": "Victory 6100, 2421 samples at 60 fps",
+    "gameDataIncluded": false
+  },
+  "rig": {
+    "sourceBones": 421,
+    "deformBones": 89,
+    "meshes": 23,
+    "vertices": 25026,
+    "triangles": 45154,
+    "materials": 14,
+    "paletteEntries": 420,
+    "scale": 0.01,
+    "fps": 60,
+    "fallbackVertices": 0
+  },
+  "retarget": {
+    "mappedBones": 68,
+    "missingSourceBones": [
+      "base",
+      "J_Root",
+      "J_anim_origin"
+    ],
+    "rootBone": "J_Hips",
+    "frames": 2421,
+    "start": 0,
+    "end": 2420,
+    "resampled": false,
+    "rootMotionPreserved": true
+  },
+  "glb": {
+    "bytes": 9545204,
+    "skins": 1,
+    "joints": 89,
+    "animations": 1,
+    "animationChannels": 267,
+    "validator": {
+      "errors": 0,
+      "warnings": 23,
+      "infos": 23,
+      "warningCodes": [
+        "UNUSED_OBJECT"
+      ],
+      "warningReason": "TEXCOORD_0 is retained for manual texturing but no image textures are assigned."
+    }
+  },
+  "fbx": {
+    "bytes": 17150604,
+    "reimport": {
+      "armatures": 1,
+      "bones": 89,
+      "meshes": 23,
+      "vertices": 25026,
+      "actionFrameRange": [1, 2421],
+      "fcurves": 899
+    }
+  },
+  "checks": [
+    "Real 2K19 character PAC extracted to YOBJ",
+    "Skin weights build for all 25026 vertices; zero fallback vertices",
+    "Cloth helper bones removed from deform rig and remapped to body bones",
+    "Animation retargeted by bone name without resampling",
+    "Root motion compared against source hips delta",
+    "Khronos glTF Validator 0 errors",
+    "GLB imported into Blender 4.5.2 with mesh, skin and action",
+    "FBX exported and re-imported into Blender 4.5.2 with mesh, 89 bones and action"
+  ]
+}

@@ -1,11 +1,16 @@
 # Aurora Forge — WWE 2K19 Motion → Blender
 
-This is the standalone **WWE 2K19 animation exporter**. It turns a decoded
+This is the standalone **WWE 2K19 motion exporter**. It turns a decoded
 WWE 2K19 YANM motion `.bin` into a **glTF 2.0 `.glb`** that Blender imports
 directly.
 
-> **It produces `.glb`, not `.fbx`.** Blender imports the `.glb` natively. If
-> your pipeline needs FBX, import the `.glb` and use **File → Export → FBX**.
+Version 1.1.0 adds a **skinned character mesh path**: build the 2K19 body from
+an extracted YOBJ, attach the motion, and write a combined GLB, FBX or
+`.blend`.
+
+> **The motion exporter produces `.glb`, not `.fbx`.** Blender imports the
+> `.glb` natively. The mesh importer can write `.glb`, `.fbx`, or `.blend`
+> directly.
 
 ## Download
 
@@ -54,6 +59,38 @@ You will see bones moving. To make the bones easier to see:
 - Select the armature.
 - **Object Data Properties → Viewport Display**.
 - Enable **In Front** and choose **Octahedral** or **Stick**.
+
+## Character mesh + motion
+
+The mesh path builds the actual 2K19 character instead of an empty skeleton.
+
+```powershell
+blender --background --python blender/aurora_2k19_yobj.py -- `
+  --yobj "C:\extract\ch10002\00000000.yobj" `
+  --animation "C:\export\Victory_6100.glb" `
+  --out "C:\export\ch10002-victory.glb"
+```
+
+Use `--out ...fbx` for FBX or `--out ...blend` for a Blender scene. Omit
+`--animation` for the bind-pose character. The script needs a 2K19 character
+PAC already extracted to YOBJ and an Aurora motion `.glb`.
+
+What it does:
+
+- Reads 2K15-2K19 YOBJ geometry, skin weights, skeleton, materials and UVs.
+- Builds an 89-bone deform rig; parentless cloth helpers are remapped onto the
+  body so sleeves and cloth follow the pose.
+- Retargets the 71-track Aurora motion by bone name, preserving 60 fps timing
+  and root motion frame-for-frame.
+- Writes combined GLB/FBX/`.blend` output in metres.
+
+Verified on a real 2K19 character + Victory 6100: 23 mesh parts, 25,026
+vertices, 45,154 triangles, 89 bones, 2,421 frames; glTF Validator 0 errors;
+FBX re-imports with the mesh and action. Textures are not included (they live
+in the PAC); materials and UVs are preserved for manual texturing.
+
+Full instructions, limitations and troubleshooting:
+[`docs/MESH-WORKFLOW.md`](docs/MESH-WORKFLOW.md).
 
 ## What it preserves
 

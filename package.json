@@ -1,7 +1,7 @@
 {
   "name": "auroraforge-2k19-blender-export",
-  "version": "1.0.0",
-  "description": "WWE 2K19 YANM motion to Blender-importable glTF 2.0 exporter",
+  "version": "1.1.0",
+  "description": "WWE 2K19 YANM motion and skinned character mesh to Blender-importable glTF 2.0",
   "main": "tools/export-2k19-blender.js",
   "bin": {
     "aurora-2k19-blender": "tools/export-2k19-blender.js"
