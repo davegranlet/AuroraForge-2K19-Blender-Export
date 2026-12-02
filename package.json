@@ -1,0 +1,23 @@
+{
+  "name": "auroraforge-2k19-blender-export",
+  "version": "1.0.0",
+  "description": "WWE 2K19 YANM motion to Blender-importable glTF 2.0 exporter",
+  "main": "tools/export-2k19-blender.js",
+  "bin": {
+    "aurora-2k19-blender": "tools/export-2k19-blender.js"
+  },
+  "scripts": {
+    "test": "node --test tools/export-2k19-blender.test.js tools/decode-2k19-pac.test.js",
+    "export": "node tools/export-2k19-blender.js"
+  },
+  "keywords": [
+    "wwe-2k19",
+    "yanm",
+    "blender",
+    "gltf",
+    "animation"
+  ],
+  "author": "VikingStudios / Dave Granlet",
+  "license": "GPL-3.0-or-later",
+  "private": false
+}

@@ -1,0 +1,9 @@
+node.exe
+node_modules/
+output/
+*.glb
+*.bin
+*.pac
+*.fbx
+__pycache__/
+.DS_Store

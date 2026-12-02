@@ -1,0 +1,162 @@
+{
+  "schema": "aurora-forge-2k19-blender-acceptance/v1",
+  "product": "AuroraForge 2K19 motion export 1.0.0",
+  "date": "2026-12-01",
+  "scope": "Read-only acceptance run on the repository's decoded Victory 6100 body. No game files are copied into the repository; the .glb/.ir outputs were written to a temporary directory because they contain game animation data.",
+  "source": {
+    "file": "animation/workflows/victory-6100-2k19/source-intake-20261023/victory/6100.bin",
+    "bytes": 647584,
+    "sha256": "77a731b53476229c0a1b9a58230647e041631bb47f7a7f430ed373e73cc5e6e6",
+    "decodedSections": 2,
+    "trackCounts": [
+      62,
+      7
+    ]
+  },
+  "command": "node animation/tools/export-2k19-blender.js --in <source> --out <temp>/6100-final.glb --fps 60 --clip Victory_6100 --report <temp>/6100-final.report.json --ir <temp>/6100-final.ir.json",
+  "coordinateSystem": "y-down-rh",
+  "unitScale": 0.01,
+  "fps": 60,
+  "durationFrames": 2420,
+  "frames": 2421,
+  "durationSeconds": 40.333333333333336,
+  "tracks": {
+    "total": 71,
+    "semantic": 71,
+    "raw": 0,
+    "bodyTarget": 64,
+    "facial": 7
+  },
+  "names": {
+    "source": "verified 2K19 ROL32-7-XOR table",
+    "hierarchy": "inferred-humanoid-from-verified-2k19-names",
+    "synthetic": 0
+  },
+  "gltf": {
+    "bytes": 4862032,
+    "sha256": "eaf1b32e4c3270619ec9cab97fe3055fc817ad414a7856740df8ea79443ae831",
+    "nodes": 72,
+    "meshes": 0,
+    "skins": 1,
+    "joints": 71,
+    "animations": 1,
+    "rootBones": [
+      "base"
+    ],
+    "skinMode": "unreferenced-skin",
+    "compact": "0x4300/0x5300 primary decoded as X/Y 8-bit Euler angles; secondary is placement translation; tertiary preserved as auxiliary"
+  },
+  "rootMotion": {
+    "name": "J_Root",
+    "translationSamples": 2421,
+    "yMin": 0,
+    "yMax": 0.8510719964506279,
+    "note": "glTF Y-up metres: 0 on the ring mat, positive above the mat; source is Y-down."
+  },
+  "structuralValidation": {
+    "exporterValidateGlb": {
+      "ok": true,
+      "errors": []
+    },
+    "khronosGltfValidator": {
+      "version": "2.0.0-dev.3.10",
+      "errors": 0,
+      "warnings": 0,
+      "infos": 1,
+      "hints": 0,
+      "messages": [
+        {
+          "code": "UNUSED_OBJECT",
+          "message": "This object may be unused.",
+          "severity": 2,
+          "pointer": "/skins/0"
+        }
+      ],
+      "note": "The unreferenced skin is the intentional Blender >= 3.2 armature mechanism."
+    }
+  },
+  "tests": {
+    "command": "node --test animation/tools/export-2k19-blender.test.js animation/tools/decode-2k19-pac.test.js",
+    "exporter": 15,
+    "pac": 5,
+    "pass": 20,
+    "fail": 0,
+    "fullSuite": {
+      "tests": 37,
+      "command": "node --test animation/tools/export-2k19-blender.test.js animation/tools/decode-2k19-pac.test.js animation/tools/yanm-keyframes.test.js animation/tools/decode-2k19-entrance-source.test.js animation/tools/decode-2k19-child.test.js",
+      "pass": 37,
+      "fail": 0
+    },
+    "fixtures": "synthetic only; no game data"
+  },
+  "coordinateEvidence": [
+    "animation/workflows/victory-6100-2k19/source-pose-audit/ringmat-coordinates.json: ring-mat base [0,107,0], mat bones y≈0",
+    "research/dolph-ziggler-2k19-evidence/outputs/dolph-ziggler-1-2k19/haiku-273/source273-track-metadata.json: stage/ramp y≈106.9 to ring y=0",
+    "research/dolph-ziggler-2k19-evidence/outputs/dolph-ziggler-1-2k19/parallel-body/native-body-slot-decoded.json: native J_Root 106.898 -> 0",
+    "animation/workflows/victory-6100-2k19/camera-aim-corrected-20261026/CAMERA-FINAL-ANALYSIS.json: Victory root Y non-positive, reaching -85.7 at the corner"
+  ],
+  "blender": {
+    "status": "passed",
+    "version": "4.5.2 LTS",
+    "source": "official portable blender-4.5.2-windows-x64.zip downloaded to the C: temp directory; D: was not accessed",
+    "command": "blender --background --python animation/tools/verify-blender-import.py -- --in <temp>/6100-final.glb --json-out <temp>/6100-final.blender.json --fps 60 --frames 2421",
+    "result": {
+      "ok": true,
+      "armatures": [
+        "Victory_6100_Armature"
+      ],
+      "bones": 71,
+      "actions": [
+        "Victory_6100"
+      ],
+      "poseCurves": 497,
+      "keyframes": 1203237,
+      "actionFrameRange": [
+        0,
+        2420
+      ],
+      "expectedFrames": 2421,
+      "sceneFrameRange": [
+        0,
+        2420
+      ],
+      "fps": 60
+    },
+    "readyScripts": [
+      "animation/tools/verify-blender-import.py",
+      "animation/blender_addon/aurora_2k19_ir_import.py"
+    ],
+    "jsonIrFallback": {
+      "status": "passed",
+      "fixture": "synthetic 62+7 Victory pair, 11 frames",
+      "result": {
+        "ok": true,
+        "bones": 71,
+        "tracks": 71,
+        "durationFrames": 10,
+        "fps": 60,
+        "actions": [
+          "IRTest_Action"
+        ],
+        "keyframes": 5467
+      }
+    },
+    "placeholderMesh": {
+      "status": "passed",
+      "fixture": "synthetic 62+7 Victory pair, 11 frames",
+      "result": {
+        "ok": true,
+        "poseCurves": 497,
+        "keyframes": 5467,
+        "actionFrameRange": [
+          0,
+          10
+        ]
+      }
+    }
+  },
+  "outputRetained": true,
+  "outputRetentionReason": "Local build artifact retained in the workflow directory for the owner; contains game animation curves and must not be committed or redistributed without authorization.",
+  "fpsBasis": "2k19-corpus-60",
+  "outputRetainedPath": "animation/workflows/victory-6100-2k19/blender-build-20261201/Victory_6100.glb"
+}
