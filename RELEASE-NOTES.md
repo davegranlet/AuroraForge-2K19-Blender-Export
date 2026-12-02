@@ -5,6 +5,7 @@ Blender-importable **glTF 2.0 `.glb`**.
 
 ## Download
 
+- **Website:** <https://auroraforge.live/blender-export.html>
 - **Windows portable ZIP** (includes Node runtime):
   `AuroraForge-2K19-Blender-Export-1.0.0.zip`
 - **Full source:** this repository.
