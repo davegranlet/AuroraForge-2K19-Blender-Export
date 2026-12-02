@@ -20,6 +20,7 @@ import math
 import os
 import struct
 import sys
+from collections import defaultdict
 
 import bpy
 import numpy as np
@@ -164,6 +165,7 @@ class Yobj:
                 "weight_raw": read_u32(self.data, at + 0x6C, self.endian),
                 "uv_raw": read_u32(self.data, at + 0x70, self.endian),
                 "normal_raw": read_u32(self.data, at + 0x74, self.endian),
+                "shader": read_name(self.data, at + 0x7C, 8),
                 "face_count": read_u32(self.data, at + 0x90, self.endian),
                 "face_raw": read_u32(self.data, at + 0x9C, self.endian),
             }
@@ -183,9 +185,11 @@ class Yobj:
         uvs = []
         if header["uv_raw"]:
             at = header["uv_raw"] + self.START
+            # Hair shaders (yCS_hair) use two 8-byte UV layers per vertex.
+            uv_stride = 16 if "hair" in header.get("shader", "").lower() else 8
             for i in range(vc):
-                uvs.append((read_f32(self.data, at + i * 8, self.endian),
-                            read_f32(self.data, at + i * 8 + 4, self.endian)))
+                uvs.append((read_f32(self.data, at + i * uv_stride, self.endian),
+                            read_f32(self.data, at + i * uv_stride + 4, self.endian)))
 
         wc = header["weight_count"]
         weights = []
@@ -341,7 +345,7 @@ def nearest_bone_for_point(point, bones, allowed):
     return best_name
 
 
-def build_armature(model, scale, name="Aurora_2K19_Armature"):
+def build_armature(model, scale, name="Aurora_2K19_Armature", include_helpers=False, hair_parentless=False):
     arm_data = bpy.data.armatures.new(name)
     arm = bpy.data.objects.new(name, arm_data)
     bpy.context.collection.objects.link(arm)
@@ -351,7 +355,7 @@ def build_armature(model, scale, name="Aurora_2K19_Armature"):
     by_index = {}
 
     for bone in model.bones:
-        if is_helper_bone(bone["name"]):
+        if is_helper_bone(bone["name"]) and not include_helpers:
             continue
         world = AXIS @ model.bone_world[bone["index"]]
         world.translation *= scale
@@ -368,6 +372,11 @@ def build_armature(model, scale, name="Aurora_2K19_Armature"):
 
     for bone in model.bones:
         if is_helper_bone(bone["name"]):
+            # Helper/cloth bones stay parentless; their world transforms are
+            # driven directly by the spring solver.
+            continue
+        if hair_parentless and bone["name"].startswith("Hair_b"):
+            # Hair chains are solved in world space and baked directly.
             continue
         parent = bone["parent"]
         while 0 <= parent < model.bone_count and is_helper_bone(model.bones[parent]["name"]):
@@ -447,6 +456,11 @@ def rigidify_islands(mesh, weights):
     return weights
 
 
+def convert_weight_names(model, rows):
+    names = [bone["name"] for bone in model.bones]
+    return [[(names[index], weight) for index, weight in row] for row in rows]
+
+
 def remap_helper_weights(model, rows, positions, arm_bones):
     """Move cloth/helper weight mass onto the nearest body bones.
 
@@ -459,10 +473,9 @@ def remap_helper_weights(model, rows, positions, arm_bones):
     converted = [[(names[index], weight) for index, weight in row] for row in rows]
     helper_indices = [i for i, row in enumerate(converted)
                       if any(is_helper_bone(name) for name, _weight in row)]
-    if not helper_indices or not arm_bones:
+    bone_list = [bone for bone in arm_bones if not is_helper_bone(bone.name)]
+    if not helper_indices or not bone_list:
         return converted
-
-    bone_list = list(arm_bones)
     heads = np.array([tuple(bone.head_local) for bone in bone_list], dtype=np.float64)
     tails = np.array([tuple(bone.tail_local) for bone in bone_list], dtype=np.float64)
     vectors = tails - heads
@@ -547,7 +560,7 @@ def filter_outlier_weights(rows, positions, arm_bones):
     return result
 
 
-def build_meshes(model, arm, scale, animated_names=None):
+def build_meshes(model, arm, scale, animated_names=None, cloth_mode=False, cloth_meshes=None, mesh_prefix="Mesh", include_materials=None):
     materials = create_materials(model)
     material_names = model.material_names()
     name_to_index = {bone["name"]: bone["index"] for bone in model.bones}
@@ -561,15 +574,21 @@ def build_meshes(model, arm, scale, animated_names=None):
             continue
         material_index = header["material"]
         material_name = material_names[material_index] if 0 <= material_index < len(material_names) else ""
+        if include_materials is not None and material_name not in include_materials:
+            continue
         if material_name in FACE_RIGID_HEAD:
             head_index = name_to_index.get("J_Head")
             if head_index is not None:
                 weights = [[(head_index, 1.0)] for _ in positions]
         blender_positions = [(float(p[0]) * scale, float(p[2]) * scale, -float(p[1]) * scale)
                              for p in positions]
-        weights = remap_helper_weights(model, weights, blender_positions, arm.data.bones)
+        use_cloth = cloth_mode and (not cloth_meshes or header["index"] in cloth_meshes)
+        if use_cloth:
+            weights = convert_weight_names(model, weights)
+        else:
+            weights = remap_helper_weights(model, weights, blender_positions, arm.data.bones)
         weights = filter_outlier_weights(weights, blender_positions, arm.data.bones)
-        mesh = bpy.data.meshes.new("Mesh_%02d" % header["index"])
+        mesh = bpy.data.meshes.new("%s_%02d" % (mesh_prefix, header["index"]))
         mesh.from_pydata(blender_positions, [], faces)
         mesh.validate()
         mesh.update()
@@ -586,7 +605,12 @@ def build_meshes(model, arm, scale, animated_names=None):
             for poly in mesh.polygons:
                 for loop_index in poly.loop_indices:
                     vertex = mesh.loops[loop_index].vertex_index
-                    layer.data[loop_index].uv = uvs[vertex]
+                    u, v = uvs[vertex]
+                    if not math.isfinite(u):
+                        u = 0.0
+                    if not math.isfinite(v):
+                        v = 0.0
+                    layer.data[loop_index].uv = (u, v)
 
         if 0 <= material_index < len(materials):
             mesh.materials.append(materials[material_index])
@@ -646,9 +670,11 @@ def find_source_action(source):
     return source.animation_data.action
 
 
-def retarget_animation(source, target, model, fps):
+def retarget_animation(source, target, model, fps, max_frames=0):
     action = find_source_action(source)
     start, end = [int(round(value)) for value in action.frame_range]
+    if max_frames:
+        end = min(end, start + max_frames - 1)
     source_bones = {bone.name: bone for bone in source.data.bones}
     target_bones = {bone.name: bone for bone in target.data.bones}
     mapped = [name for name in source_bones if name in target_bones]
@@ -751,6 +777,380 @@ def retarget_animation(source, target, model, fps):
     }
 
 
+def build_cloth_chains(model, arm, referenced):
+    """Group `mNNN_SSCC` helper bones into their authored chains.
+
+    The four suffix digits are [pad][segment][pad][chain]. A chain is therefore
+    all bones with the same prefix and last digit, ordered by the second digit.
+    """
+    groups = defaultdict(list)
+    for bone in model.bones:
+        name = bone["name"]
+        if not is_helper_bone(name) or name not in arm.data.bones or name not in referenced:
+            continue
+        parts = name.split("_", 1)
+        if len(parts) == 2 and len(parts[1]) == 4 and parts[1].isdigit():
+            segment = int(parts[1][1])
+            chain_id = int(parts[1][3])
+            groups[(parts[0], chain_id)].append((segment, name))
+        else:
+            groups[(name, 0)].append((0, name))
+    chains = []
+    for _key, items in groups.items():
+        items.sort(key=lambda item: item[0])
+        names = [name for _segment, name in items]
+        if names:
+            chains.append(names)
+    return chains
+
+
+def nearest_anchors(point, arm, animated_names, count=3):
+    candidates = [bone for bone in arm.data.bones
+                  if bone.name.startswith("J_") and (not animated_names or bone.name in animated_names)]
+    if not candidates:
+        candidates = [bone for bone in arm.data.bones if bone.name.startswith("J_")]
+    if not candidates:
+        return []
+    scored = sorted(((bone.head_local - point).length, bone.name) for bone in candidates)[:count]
+    weights = [1.0 / (distance + 0.02) ** 2 for distance, _name in scored]
+    total = sum(weights)
+    return [(name, weight / total) for (distance, name), weight in zip(scored, weights)]
+
+
+def simulate_cloth(model, arm, referenced, animated_names, fps,
+                   stiffness=0.12, damping=0.86, iterations=6, gravity=0.0):
+    """Simulate the parentless m### chains and bake them into the action.
+
+    Each chain is anchored to the nearest animated J_ bone. The anchor's rigid
+    delta supplies a moving target for every helper; a Verlet spring adds lag,
+    overshoot and damping while distance constraints preserve each strand's
+    rest length. This is secondary motion, not full mesh collision cloth.
+    """
+    if not arm.animation_data or not arm.animation_data.action:
+        return {"skipped": "no action"}
+    action = arm.animation_data.action
+    start, end = [int(round(value)) for value in action.frame_range]
+    chains = build_cloth_chains(model, arm, referenced)
+    if not chains:
+        return {"chains": 0, "bones": 0}
+
+    scene = bpy.context.scene
+    rest_mat = {}
+    rest_pos = {}
+    rest_rot = {}
+    rest_dir = {}
+    rest_len = {}
+    anchors = {}
+    for chain in chains:
+        for name in chain:
+            bone = arm.data.bones[name]
+            rest_mat[name] = bone.matrix_local.copy()
+            rest_pos[name] = bone.matrix_local.translation.copy()
+            rest_rot[name] = bone.matrix_local.to_quaternion()
+        for index, name in enumerate(chain):
+            if len(chain) > 1:
+                if index < len(chain) - 1:
+                    direction = rest_pos[chain[index + 1]] - rest_pos[name]
+                else:
+                    direction = rest_pos[name] - rest_pos[chain[index - 1]]
+                if direction.length < 1e-8:
+                    direction = Vector((0.0, 1.0, 0.0))
+                rest_dir[name] = direction.normalized()
+            else:
+                rest_dir[name] = Vector((0.0, 1.0, 0.0))
+        rest_len[chain[0]] = [
+            (rest_pos[chain[index + 1]] - rest_pos[chain[index]]).length
+            for index in range(len(chain) - 1)
+        ]
+        for name in chain:
+            anchors[name] = nearest_anchors(rest_pos[name], arm, animated_names)
+
+    state = {}
+    previous_state = {}
+    samples = defaultdict(list)
+    previous_quat = {}
+    rigid = stiffness >= 0.999 and damping <= 0.001
+
+    for frame in range(start, end + 1):
+        scene.frame_set(frame)
+        bpy.context.view_layer.update()
+        for chain in chains:
+            root_weights = anchors.get(chain[0]) or []
+            if root_weights:
+                primary_delta = (arm.pose.bones[root_weights[0][0]].matrix
+                                 @ arm.data.bones[root_weights[0][0]].matrix_local.inverted())
+            else:
+                primary_delta = Matrix.Identity(4)
+            target = []
+            for name in chain:
+                weighted = anchors.get(name) or []
+                point = Vector((0.0, 0.0, 0.0))
+                for anchor_name, weight in weighted:
+                    anchor_delta = (arm.pose.bones[anchor_name].matrix
+                                    @ arm.data.bones[anchor_name].matrix_local.inverted())
+                    point += (anchor_delta @ rest_pos[name]) * weight
+                if not weighted:
+                    point = rest_pos[name].copy()
+                target.append(point)
+
+            if frame == start or rigid:
+                positions = [point.copy() for point in target]
+                old_positions = [point.copy() for point in positions]
+            else:
+                positions = [point.copy() for point in state[chain[0]]]
+                old_positions = [point.copy() for point in positions]
+                new_positions = [point.copy() for point in positions]
+                new_positions[0] = target[0].copy()
+                previous = previous_state[chain[0]]
+                for index in range(1, len(chain)):
+                    velocity = positions[index] - previous[index]
+                    new_positions[index] = (positions[index]
+                                            + velocity * damping
+                                            + (target[index] - positions[index]) * stiffness)
+                    new_positions[index].z -= gravity
+                for _iteration in range(iterations):
+                    for index in range(len(chain) - 1):
+                        offset = new_positions[index + 1] - new_positions[index]
+                        distance = offset.length
+                        if distance < 1e-8:
+                            continue
+                        correction = (distance - rest_len[chain[0]][index]) / distance
+                        if index == 0:
+                            new_positions[index + 1] -= offset * correction
+                        else:
+                            new_positions[index] += offset * (correction * 0.5)
+                            new_positions[index + 1] -= offset * (correction * 0.5)
+                positions = new_positions
+
+            state[chain[0]] = [point.copy() for point in positions]
+            previous_state[chain[0]] = [point.copy() for point in old_positions]
+
+            for index, name in enumerate(chain):
+                if len(chain) > 1:
+                    if index < len(chain) - 1:
+                        sim_direction = positions[index + 1] - positions[index]
+                    else:
+                        sim_direction = positions[index] - positions[index - 1]
+                    if sim_direction.length < 1e-8:
+                        sim_direction = rest_dir[name].copy()
+                    else:
+                        sim_direction.normalize()
+                    rotation = rest_dir[name].rotation_difference(sim_direction)
+                    world_rotation = rotation @ rest_rot[name]
+                else:
+                    world_rotation = primary_delta.to_quaternion() @ rest_rot[name]
+                desired = Matrix.Translation(positions[index]) @ world_rotation.to_matrix().to_4x4()
+                basis = rest_mat[name].inverted() @ desired
+                location = basis.translation.copy()
+                quat = basis.to_quaternion()
+                quat.normalize()
+                previous = previous_quat.get(name)
+                if previous is not None and quat.dot(previous) < 0.0:
+                    quat.negate()
+                previous_quat[name] = quat
+                samples[name].append((location, quat))
+
+    frames = list(range(start, end + 1))
+    for name, values in samples.items():
+        for index in range(3):
+            fcurve = action.fcurves.new('pose.bones["%s"].location' % name,
+                                        index=index, action_group=name)
+            fcurve.keyframe_points.add(len(frames))
+            co = []
+            for frame, (location, _quat) in zip(frames, values):
+                co.extend((frame, location[index]))
+            fcurve.keyframe_points.foreach_set("co", co)
+            fcurve.keyframe_points.foreach_set("interpolation", [1] * len(frames))
+            fcurve.update()
+        for index in range(4):
+            fcurve = action.fcurves.new('pose.bones["%s"].rotation_quaternion' % name,
+                                        index=index, action_group=name)
+            fcurve.keyframe_points.add(len(frames))
+            co = []
+            for frame, (_location, quat) in zip(frames, values):
+                co.extend((frame, quat[index]))
+            fcurve.keyframe_points.foreach_set("co", co)
+            fcurve.keyframe_points.foreach_set("interpolation", [1] * len(frames))
+            fcurve.update()
+
+    return {
+        "chains": len(chains),
+        "bones": len(samples),
+        "frames": len(frames),
+        "stiffness": stiffness,
+        "damping": damping,
+        "iterations": iterations,
+        "gravity": gravity,
+        "rigid": rigid,
+    }
+
+
+def build_hair_hierarchy(model, arm, referenced):
+    model_bones = {bone["name"]: bone for bone in model.bones}
+    names = [bone.name for bone in arm.data.bones
+             if bone.name.startswith("Hair_b") and bone.name in referenced]
+    if not names:
+        return [], {}
+    hair_set = set(names)
+    parent = {}
+    for name in names:
+        bone = model_bones.get(name)
+        parent_name = None
+        if bone is not None:
+            index = bone["parent"]
+            if 0 <= index < len(model.bones):
+                parent_name = model.bones[index]["name"]
+        if parent_name not in hair_set:
+            parent_name = "J_Head"
+        parent[name] = parent_name
+
+    def depth(name, seen=()):
+        value = parent.get(name)
+        if value is None or value == "J_Head" or value in seen:
+            return 0
+        return 1 + depth(value, seen + (name,))
+
+    names.sort(key=depth)
+    return names, parent
+
+
+def simulate_hair(model, arm, referenced, animated_names, fps,
+                  stiffness=0.10, damping=0.88, iterations=1, gravity=0.0):
+    """Solve the Hair_bXX tree as parent-anchored spring bones and bake it.
+
+    The 2K19 hair rig has ~48 chains rooted directly at J_Head. Every hair bone
+    is a particle with a spring toward the rigid target implied by its parent;
+    the distance constraint keeps the strand length. This reproduces the
+    secondary hair motion without decoding the YCL point/link table.
+    """
+    if not arm.animation_data or not arm.animation_data.action:
+        return {"skipped": "no action"}
+    if "J_Head" not in arm.data.bones:
+        return {"skipped": "J_Head missing"}
+    action = arm.animation_data.action
+    start, end = [int(round(value)) for value in action.frame_range]
+    names, parent = build_hair_hierarchy(model, arm, referenced)
+    if not names:
+        return {"skipped": "no Hair_bXX weights"}
+
+    scene = bpy.context.scene
+    head_rest = arm.data.bones["J_Head"].matrix_local
+    rest_mat = {}
+    rest_pos = {}
+    rest_rot = {}
+    rest_len = {}
+    for name in names:
+        bone = arm.data.bones[name]
+        rest_mat[name] = bone.matrix_local.copy()
+        rest_pos[name] = bone.matrix_local.translation.copy()
+        rest_rot[name] = bone.matrix_local.to_quaternion()
+        parent_name = parent[name]
+        base = rest_pos[parent_name] if parent_name in rest_pos else head_rest.translation
+        rest_len[name] = (rest_pos[name] - base).length
+
+    positions = {}
+    previous = {}
+    world_rot = {}
+    samples = defaultdict(list)
+    previous_quat = {}
+    rigid = stiffness >= 0.999 and damping <= 0.001
+
+    for frame in range(start, end + 1):
+        scene.frame_set(frame)
+        bpy.context.view_layer.update()
+        head_pose = arm.pose.bones["J_Head"].matrix
+        head_pose_rot = head_pose.to_quaternion()
+        head_rest_rot = head_rest.to_quaternion()
+        head_delta = head_pose @ head_rest.inverted()
+
+        for name in names:
+            parent_name = parent[name]
+            if parent_name == "J_Head" or parent_name not in rest_pos:
+                parent_position = head_pose.translation
+                parent_rotation = head_pose_rot
+                parent_rest_rotation = head_rest_rot
+                rest_reference = head_rest.translation
+                target = head_delta @ rest_pos[name]
+            else:
+                parent_position = positions[parent_name]
+                parent_rotation = world_rot[parent_name]
+                parent_rest_rotation = rest_rot[parent_name]
+                parent_delta_rotation = parent_rotation @ parent_rest_rotation.inverted()
+                rest_reference = rest_pos[parent_name]
+                target = parent_position + parent_delta_rotation @ (rest_pos[name] - rest_pos[parent_name])
+
+            is_root = parent_name == "J_Head" or parent_name not in rest_pos
+            if frame == start or rigid or is_root:
+                position = target.copy()
+                old_position = position.copy()
+            else:
+                velocity = positions[name] - previous[name]
+                position = positions[name] + velocity * damping + (target - positions[name]) * stiffness
+                position.z -= gravity
+                offset = position - parent_position
+                distance = offset.length
+                if distance > 1e-8:
+                    position -= offset * ((distance - rest_len[name]) / distance)
+                old_position = positions[name].copy()
+
+            positions[name] = position
+            previous[name] = old_position
+
+            rest_direction = rest_pos[name] - rest_reference
+            sim_direction = position - parent_position
+            if rest_direction.length < 1e-8 or sim_direction.length < 1e-8:
+                rotation = parent_rotation @ parent_rest_rotation.inverted()
+            else:
+                rotation = rest_direction.normalized().rotation_difference(sim_direction.normalized())
+            world_rotation = rotation @ rest_rot[name]
+            world_rot[name] = world_rotation
+            desired = Matrix.Translation(position) @ world_rotation.to_matrix().to_4x4()
+            basis = rest_mat[name].inverted() @ desired
+            location = basis.translation.copy()
+            quat = basis.to_quaternion()
+            quat.normalize()
+            previous_value = previous_quat.get(name)
+            if previous_value is not None and quat.dot(previous_value) < 0.0:
+                quat.negate()
+            previous_quat[name] = quat
+            samples[name].append((location, quat))
+
+    frames = list(range(start, end + 1))
+    for name, values in samples.items():
+        for index in range(3):
+            fcurve = action.fcurves.new('pose.bones["%s"].location' % name,
+                                        index=index, action_group=name)
+            fcurve.keyframe_points.add(len(frames))
+            co = []
+            for frame, (location, _quat) in zip(frames, values):
+                co.extend((frame, location[index]))
+            fcurve.keyframe_points.foreach_set("co", co)
+            fcurve.keyframe_points.foreach_set("interpolation", [1] * len(frames))
+            fcurve.update()
+        for index in range(4):
+            fcurve = action.fcurves.new('pose.bones["%s"].rotation_quaternion' % name,
+                                        index=index, action_group=name)
+            fcurve.keyframe_points.add(len(frames))
+            co = []
+            for frame, (_location, quat) in zip(frames, values):
+                co.extend((frame, quat[index]))
+            fcurve.keyframe_points.foreach_set("co", co)
+            fcurve.keyframe_points.foreach_set("interpolation", [1] * len(frames))
+            fcurve.update()
+
+    roots = sum(1 for name in names if parent[name] == "J_Head")
+    return {
+        "bones": len(samples),
+        "roots": roots,
+        "frames": len(frames),
+        "stiffness": stiffness,
+        "damping": damping,
+        "iterations": iterations,
+        "gravity": gravity,
+        "rigid": rigid,
+    }
+
+
 def remove_import_helpers(imported, keep):
     for obj in imported:
         if obj is keep:
@@ -771,13 +1171,31 @@ def main():
     parser.add_argument("--scale", type=float, default=0.01)
     parser.add_argument("--fps", type=int, default=60)
     parser.add_argument("--report")
+    parser.add_argument("--cloth", action="store_true")
+    parser.add_argument("--cloth-stiffness", type=float, default=0.12)
+    parser.add_argument("--cloth-damping", type=float, default=0.86)
+    parser.add_argument("--cloth-iterations", type=int, default=6)
+    parser.add_argument("--cloth-gravity", type=float, default=0.0)
+    parser.add_argument("--max-frames", type=int, default=0)
+    parser.add_argument("--cloth-meshes", default="")
+    parser.add_argument("--list-meshes", action="store_true")
+    parser.add_argument("--hair-yobj")
+    parser.add_argument("--hair-stiffness", type=float, default=0.10)
+    parser.add_argument("--hair-damping", type=float, default=0.88)
+    parser.add_argument("--hair-iterations", type=int, default=1)
+    parser.add_argument("--hair-gravity", type=float, default=0.0)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = args.fps
 
     model = Yobj(args.yobj)
-    arm = build_armature(model, args.scale)
+    hair_model = Yobj(args.hair_yobj) if args.hair_yobj else None
+    arm = build_armature(
+        model, args.scale,
+        include_helpers=args.cloth,
+        hair_parentless=bool(hair_model),
+    )
     source = None
     imported = []
     animated_names = None
@@ -787,7 +1205,24 @@ def main():
             raise SystemExit("animation GLB has no armature")
         animated_names = {bone.name for bone in source.data.bones}
 
-    meshes, referenced, fallback_vertices = build_meshes(model, arm, args.scale, animated_names)
+    cloth_meshes = {int(value) for value in args.cloth_meshes.split(",") if value.strip().isdigit()}
+    if args.cloth and not cloth_meshes and not args.list_meshes:
+        raise SystemExit("--cloth requires --cloth-meshes (comma-separated indices; use --list-meshes)")
+    meshes, referenced, fallback_vertices = build_meshes(
+        model, arm, args.scale, animated_names,
+        cloth_mode=args.cloth, cloth_meshes=cloth_meshes or None,
+    )
+    hair_meshes = []
+    hair_referenced = set()
+    hair_fallback = 0
+    if hair_model is not None:
+        if not any(bone.name.startswith("Hair_b") for bone in arm.data.bones):
+            raise SystemExit("body armature has no Hair_bXX bones for --hair-yobj")
+        hair_meshes, hair_referenced, hair_fallback = build_meshes(
+            hair_model, arm, args.scale, animated_names,
+            mesh_prefix="Hair", include_materials={"M_Hair"},
+        )
+        meshes.extend(hair_meshes)
     report = {
         "yobj": os.path.abspath(args.yobj),
         "version": model.version,
@@ -801,11 +1236,46 @@ def main():
         "scale": args.scale,
         "fps": args.fps,
         "fallbackVertices": fallback_vertices,
+        "hairSourceBones": hair_model.bone_count if hair_model is not None else 0,
+        "hairMeshes": len(hair_meshes),
+        "meshInfo": [
+            {
+                "index": int(obj.name.split("_")[1]) if "_" in obj.name else -1,
+                "name": obj.name,
+                "material": obj.data.materials[0].name if obj.data.materials else "",
+                "vertices": len(obj.data.vertices),
+            }
+            for obj in meshes
+        ],
     }
 
+    if args.list_meshes:
+        print("AURORA_MESHES " + json.dumps(report["meshInfo"]))
+        return
+
     if args.animation:
-        report["animation"] = retarget_animation(source, arm, model, args.fps)
+        report["animation"] = retarget_animation(source, arm, model, args.fps, args.max_frames)
+        if args.cloth:
+            report["cloth"] = simulate_cloth(
+                model, arm, referenced, animated_names, args.fps,
+                stiffness=args.cloth_stiffness,
+                damping=args.cloth_damping,
+                iterations=args.cloth_iterations,
+                gravity=args.cloth_gravity,
+            )
+        if hair_model is not None:
+            report["hair"] = simulate_hair(
+                hair_model, arm, hair_referenced, animated_names, args.fps,
+                stiffness=args.hair_stiffness,
+                damping=args.hair_damping,
+                iterations=args.hair_iterations,
+                gravity=args.hair_gravity,
+            )
         remove_import_helpers(imported, None)
+    elif args.cloth or hair_model is not None:
+        report["cloth"] = {"skipped": "cloth simulation requires --animation"} if args.cloth else {"skipped": "not requested"}
+        if hair_model is not None:
+            report["hair"] = {"skipped": "hair simulation requires --animation"}
 
     if args.out:
         out = os.path.abspath(args.out)

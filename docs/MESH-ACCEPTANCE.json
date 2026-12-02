@@ -1,73 +1,86 @@
 {
-  "schema": "aurora-forge/2k19-mesh-acceptance/v1",
-  "product": "AuroraForge 2K19 Blender Export 1.1.0",
+  "schema": "aurora-forge/2k19-mesh-acceptance/v2",
+  "product": "AuroraForge 2K19 Blender Export 1.2.0",
   "verifiedAt": "2026-12-02",
-  "source": {
+  "gameDataIncluded": false,
+  "defaultRig": {
     "character": "WWE 2K19 ch10002 PAC -> 00000000.yobj",
     "motion": "Victory 6100, 2421 samples at 60 fps",
-    "gameDataIncluded": false
-  },
-  "rig": {
     "sourceBones": 421,
     "deformBones": 89,
     "meshes": 23,
     "vertices": 25026,
     "triangles": 45154,
     "materials": 14,
-    "paletteEntries": 420,
-    "scale": 0.01,
-    "fps": 60,
-    "fallbackVertices": 0
+    "glb": {
+      "bytes": 9545204,
+      "joints": 89,
+      "validatorErrors": 0,
+      "validatorWarnings": 23
+    }
   },
-  "retarget": {
-    "mappedBones": 68,
-    "missingSourceBones": [
-      "base",
-      "J_Root",
-      "J_anim_origin"
-    ],
-    "rootBone": "J_Hips",
+  "cloth": {
+    "character": "WWE 2K19 ch10002",
+    "selectedMeshes": [2, 3, 5, 18, 19],
+    "chains": 44,
+    "simulatedBones": 118,
     "frames": 2421,
-    "start": 0,
-    "end": 2420,
-    "resampled": false,
-    "rootMotionPreserved": true
+    "stiffness": 0.12,
+    "damping": 0.86,
+    "glb": {
+      "bytes": 17923568,
+      "joints": 421,
+      "animations": 1,
+      "validatorErrors": 0,
+      "validatorWarnings": 23
+    },
+    "fbx120": {
+      "bytes": 16482140,
+      "reimport": {
+        "bones": 421,
+        "meshes": 23,
+        "actionFrameRange": [1, 120]
+      }
+    },
+    "limitations": "Secondary bone motion only; no self-collision or body collision."
   },
-  "glb": {
-    "bytes": 9545204,
-    "skins": 1,
-    "joints": 89,
-    "animations": 1,
-    "animationChannels": 267,
-    "validator": {
-      "errors": 0,
-      "warnings": 23,
-      "infos": 23,
-      "warningCodes": [
-        "UNUSED_OBJECT"
-      ],
-      "warningReason": "TEXCOORD_0 is retained for manual texturing but no image textures are assigned."
-    }
-  },
-  "fbx": {
-    "bytes": 17150604,
-    "reimport": {
-      "armatures": 1,
-      "bones": 89,
-      "meshes": 23,
-      "vertices": 25026,
-      "actionFrameRange": [1, 2421],
-      "fcurves": 899
-    }
+  "hair": {
+    "character": "WWE 2K19 ch11202 (Jeff Hardy) + 00002715.yobj hair",
+    "hairBones": 110,
+    "hairRoots": 48,
+    "totalBones": 249,
+    "meshes": 26,
+    "vertices": 37343,
+    "frames": 2421,
+    "stiffness": 0.10,
+    "damping": 0.88,
+    "glb": {
+      "bytes": 20356508,
+      "joints": 249,
+      "animations": 1,
+      "validatorErrors": 0,
+      "validatorWarnings": 26
+    },
+    "fbx120": {
+      "bytes": 12507580,
+      "reimport": {
+        "bones": 249,
+        "meshes": 26,
+        "vertices": 37343,
+        "actionFrameRange": [1, 120]
+      }
+    },
+    "limitations": "Spring approximation of the YCL hair graph; YCL point/link and collision binding are not decoded; roots pinned to J_Head."
   },
   "checks": [
-    "Real 2K19 character PAC extracted to YOBJ",
-    "Skin weights build for all 25026 vertices; zero fallback vertices",
-    "Cloth helper bones removed from deform rig and remapped to body bones",
-    "Animation retargeted by bone name without resampling",
-    "Root motion compared against source hips delta",
-    "Khronos glTF Validator 0 errors",
-    "GLB imported into Blender 4.5.2 with mesh, skin and action",
-    "FBX exported and re-imported into Blender 4.5.2 with mesh, 89 bones and action"
+    "YOBJ body skin builds 25,026 vertices with zero fallback vertices",
+    "Cloth helper chains simulated and baked on verified ch10002 mesh selection",
+    "Cloth GLB and FBX validated",
+    "Hair YOBJ merged against the body Hair_bXX skeleton (rest positions match exactly)",
+    "Hair roots pinned to J_Head with zero root error at frame 600",
+    "Hair child strands simulated and baked",
+    "Hair GLB and FBX validated",
+    "All outputs preserve 60 fps timing and root motion",
+    "Textures are not included; UVs are preserved, including yCS_hair 16-byte UVs"
   ]
 }

@@ -18,6 +18,9 @@ UVs, then retargets the motion onto that body.
   chunks.
 - An Aurora 2K19 motion `.glb` from `tools/export-2k19-blender.js` (the
   71-track Victory/entrance export).
+- Optional for hair: the character's hair YOBJ from the same PAC, normally
+  `00002715.yobj` (the companion with `M_Hair`/`S_Hair` materials and
+  `Hair_bXX` bones).
 
 You must own and legally obtain the game files. No game data is included in
 this repository.
@@ -69,6 +72,124 @@ Verified on a real 2K19 character (`ch10002`) and the Victory 6100 motion:
 The 23 validator warnings are `UNUSED_OBJECT` for `TEXCOORD_0`: the GLB keeps
 UVs but has no texture images assigned, so a validator reports them as unused.
 They are intentional.
+
+## Cloth secondary motion
+
+The mesh importer can add spring-bone cloth to selected garment meshes. It is
+opt-in and per-mesh because a character's body and cloth often share one YOBJ;
+simulating every helper chain would distort the body.
+
+1. List the mesh indices and materials:
+   ```powershell
+   blender --background --python blender/aurora_2k19_yobj.py -- `
+     --yobj "00000000.yobj" --list-meshes
+   ```
+2. Pick the garment/accessory meshes and run:
+   ```powershell
+   blender --background --python blender/aurora_2k19_yobj.py -- `
+     --yobj "00000000.yobj" --animation "Victory_6100.glb" `
+     --out "ch10002-victory-cloth.glb" `
+     --cloth --cloth-meshes 2,3,5,18,19
+   ```
+
+`--cloth` keeps the `m###` helper bones only on the selected meshes. Every
+other mesh keeps the clean 1.1.0 body skin. The selected helper chains are
+grouped from the `mNNN_SSCC` name layout, anchored to a blended set of nearby
+`J_` bones, and simulated as Verlet springs with distance constraints. The
+result is baked into ordinary joint animation, so it works in the exported
+GLB/FBX and in downstream engines.
+
+Verified on the ch10002 character + Victory 6100:
+
+| Item | Value |
+| --- | --- |
+| Selected meshes | 2, 3, 5, 18, 19 |
+| Simulated chains | 44 |
+| Simulated helper bones | 118 |
+| Frames | 2,421 at 60 fps |
+| Output bones | 421 |
+| GLB | 17,923,568 bytes |
+| Validator | 0 errors, 23 UV-unused warnings |
+| FBX test (120 frames) | 421 bones, 23 meshes, action 1..120 |
+
+Tuning:
+
+```powershell
+--cloth-stiffness 0.12   # lower = more lag
+--cloth-damping 0.86     # lower = more oscillation
+--cloth-iterations 6     # distance-constraint passes
+--cloth-gravity 0.0      # metres/frame^2; 0 keeps the bind silhouette
+```
+
+Lower stiffness increases motion but may detach props. The verified default is
+`0.12 / 0.86 / 6 / 0.0`.
+
+This is **secondary bone motion, not a full mesh-cloth solver**. There is no
+self-collision or body collision, and the selected list is character-specific.
+A character with a coat, cape or loose sleeves needs its own `--cloth-meshes`
+selection. The Blender Cloth + Alembic path is the next step for true mesh
+collision.
+
+## Hair simulation
+
+2K19 hair is a separate YOBJ/skeleton in the character PAC, not the `m###`
+cloth helpers. It uses `Hair_bXX` bones parented under `J_Head`, plus a visible
+`M_Hair` mesh. The mesh importer can load the hair YOBJ on top of the body
+YOBJ and solve the hair tree with the same spring baker.
+
+```powershell
+blender --background --python blender/aurora_2k19_yobj.py -- `
+  --yobj "00000000.yobj" `
+  --hair-yobj "00002715.yobj" `
+  --animation "Victory_6100.glb" `
+  --out "ch11202-victory-hair.glb"
+```
+
+The hair YOBJ is the extracted companion file whose material table contains
+`M_Hair`/`S_Hair`. Only `M_Hair` is imported; the `S_Hair` simulation-driver
+mesh is skipped. The body YOBJ must contain the same `Hair_bXX` bone names
+(most 2K19 hair characters do; the bald `ch10002` does not).
+
+How it works:
+
+- Hair roots (`Hair_b00` … `Hair_bXX`, normally 48 chains) are pinned to the
+  animated `J_Head` transform.
+- Child hair bones are parent-anchored spring particles with distance
+  constraints. Only the strands sway; the root stays on the skull.
+- The result is baked as ordinary joint animation, so it exports in GLB/FBX.
+- `yCS_hair` meshes use the game's 16-byte hair UV layout; the importer reads
+  the first UV layer and sanitizes non-finite values.
+
+Verified on `ch11202` (Jeff Hardy) body + `00002715.yobj` hair:
+
+| Item | Value |
+| --- | --- |
+| Hair bones | 110 |
+| Hair roots | 48 at `J_Head` |
+| Total bones | 249 |
+| Meshes / vertices | 26 / 37,343 |
+| Frames | 2,421 at 60 fps |
+| GLB | 20,356,508 bytes |
+| Validator | 0 errors, 26 UV-unused warnings |
+| FBX test (120 frames) | 249 bones, 26 meshes, action 1..120 |
+
+Tuning:
+
+```powershell
+--hair-stiffness 0.10   # lower = more sway
+--hair-damping 0.88     # lower = more oscillation
+--hair-gravity 0.0      # metres/frame^2; 0 preserves the bind
+```
+
+This is a spring approximation of the YCL hair graph. The YCL point/link table
+and collision binding are not decoded yet, and there is no head/body
+collision. Long-hair characters need their own visual check and tuning.
+
+Cloth and hair can be enabled together, but cloth mesh selection is
+character-specific. The verified cloth selection on `ch10002` is
+`2,3,5,18,19`; the same indices on `ch11202` are shirt/pants parts and tear
+under the current spring solver. For a hair character, hair-only is the safe
+default until its garment meshes are tuned.
 
 ## Limitations
 

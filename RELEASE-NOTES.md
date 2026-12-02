@@ -1,46 +1,63 @@
-# Aurora Forge – WWE 2K19 Motion → Blender 1.1.0
+# Aurora Forge – WWE 2K19 Motion → Blender 1.2.0
 
-The 1.1.0 release adds the **skinned character mesh** path.
+1.2.0 adds **spring-bone cloth** and **2K19 hair** to the character mesh path.
 
-## What's new
-
-`blender/aurora_2k19_yobj.py` builds a WWE 2K19 character from a PAC extracted
-to YOBJ, attaches an Aurora motion `.glb`, and writes a combined **GLB, FBX or
-`.blend`** file.
-
-- Reads 2K15-2K19 YOBJ geometry, skeleton, skin weights, materials and UVs.
-- Builds an 89-bone deform rig. Parentless cloth helpers are remapped onto the
-  body so sleeves and cloth follow the pose instead of exploding.
-- Retargets the 71-track Aurora motion by bone name. Source frame count, 60 fps
-  timing and root motion are preserved frame-for-frame.
-- Writes in metres. No game data is included.
+## Cloth
 
 ```powershell
 blender --background --python blender/aurora_2k19_yobj.py -- `
-  --yobj "C:\extract\ch10002\00000000.yobj" `
-  --animation "C:\export\Victory_6100.glb" `
-  --out "C:\export\ch10002-victory.glb"
+  --yobj "00000000.yobj" --animation "Victory_6100.glb" `
+  --out "character-cloth.glb" `
+  --cloth --cloth-meshes 2,3,5,18,19
 ```
 
-## Verified
+`--list-meshes` prints mesh indices/materials. Selected meshes keep their
+`m###` helper weights; all other meshes use the clean 1.1.0 body skin. The
+helper chains are anchored to blended body joints and baked as joint
+animation.
 
-- Real 2K19 character + Victory 6100 motion
-- 23 mesh parts, 25,026 vertices, 45,154 triangles, 89 bones
-- 2,421 animation frames at 60 fps; 68/71 named source bones mapped
-- glTF Validator: **0 errors**, 23 `UNUSED_OBJECT` warnings for retained UVs
-- FBX re-imported into Blender 4.5.2: 23 meshes, 89 bones, action range
-  1..2421
+Verified on `ch10002` + Victory 6100: 44 chains, 118 simulated bones, 2,421
+frames, 421-joint GLB (17,923,568 bytes), glTF Validator **0 errors**; a
+120-frame FBX re-imports with 421 bones / 23 meshes.
 
-## Notes
+## Hair
 
-- Textures are **not** included; materials and UVs are preserved for manual
-  texturing. The 23 validator warnings are the unused `TEXCOORD_0` attributes.
-- Loose cloth is approximated by skinning; there is no runtime cloth physics.
-- The motion input must be an Aurora skeleton-only `.glb`; generic glTF clips
-  with a different bind convention are not supported.
-- 1.0.0 remains available for the skeleton-only animation workflow.
+```powershell
+blender --background --python blender/aurora_2k19_yobj.py -- `
+  --yobj "00000000.yobj" --hair-yobj "00002715.yobj" `
+  --animation "Victory_6100.glb" `
+  --out "character-hair.glb"
+```
 
-Full instructions: `docs/MESH-WORKFLOW.md`.  
-Source and downloads: <https://auroraforge.live/blender-export.html>
+2K19 hair uses `Hair_bXX` bones parented under `J_Head` and a visible
+`M_Hair` mesh in the companion hair YOBJ. The importer pins the 48 root
+chains to `J_Head` and solves the child strands; the `S_Hair` driver mesh is
+skipped.
+
+Verified on `ch11202` (Jeff Hardy) + `00002715.yobj`: 110 hair bones, 48
+roots, 249 total bones, 26 meshes, 37,343 vertices, 2,421 frames, 20,356,508-
+byte GLB, glTF Validator **0 errors**; a 120-frame FBX re-imports with 249
+bones / 26 meshes.
+
+## Tuning and limits
+
+- `--cloth-stiffness`, `--cloth-damping`, `--cloth-iterations`,
+  `--cloth-gravity`; defaults `0.12 / 0.86 / 6 / 0.0`.
+- `--hair-stiffness`, `--hair-damping`, `--hair-gravity`; defaults
+  `0.10 / 0.88 / 0.0`.
+- Cloth is secondary bone motion, not a full mesh-cloth solver; there is no
+  self-collision or body collision.
+- Hair is a spring approximation of the YCL graph; the YCL point/link and
+  collision binding are not decoded yet.
+- Cloth mesh selection is character-specific. The verified `ch10002` indices
+  are `2,3,5,18,19`; the equivalent indices on `ch11202` are shirt/pants parts
+  and are not a safe cloth selection.
+- Textures are not included; materials and UVs are preserved for manual
+  texturing, including `yCS_hair` 16-byte UVs.
+
+## Download
+
+<https://auroraforge.live/blender-export.html>  
+Source: <https://github.com/davegranlet/AuroraForge-2K19-Blender-Export>
 
 License: **GPL-3.0-or-later**. No game data is included.

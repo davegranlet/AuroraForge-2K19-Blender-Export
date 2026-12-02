@@ -4,9 +4,10 @@ This is the standalone **WWE 2K19 motion exporter**. It turns a decoded
 WWE 2K19 YANM motion `.bin` into a **glTF 2.0 `.glb`** that Blender imports
 directly.
 
-Version 1.1.0 adds a **skinned character mesh path**: build the 2K19 body from
-an extracted YOBJ, attach the motion, and write a combined GLB, FBX or
-`.blend`.
+Version 1.1.0 added the **skinned character mesh path**: build the 2K19 body
+from an extracted YOBJ, attach the motion, and write a combined GLB, FBX or
+`.blend`. Version 1.2.0 adds optional **spring-bone cloth** and **2K19 hair**
+(`Hair_bXX` / `M_Hair`).
 
 > **The motion exporter produces `.glb`, not `.fbx`.** Blender imports the
 > `.glb` natively. The mesh importer can write `.glb`, `.fbx`, or `.blend`
@@ -84,10 +85,20 @@ What it does:
   and root motion frame-for-frame.
 - Writes combined GLB/FBX/`.blend` output in metres.
 
-Verified on a real 2K19 character + Victory 6100: 23 mesh parts, 25,026
-vertices, 45,154 triangles, 89 bones, 2,421 frames; glTF Validator 0 errors;
-FBX re-imports with the mesh and action. Textures are not included (they live
-in the PAC); materials and UVs are preserved for manual texturing.
+Version 1.2.0 adds:
+
+- **Cloth spring mode** (`--cloth --cloth-meshes ...`): per-mesh helper chains
+  with blended body anchors, baked into joint animation.
+- **Hair mode** (`--hair-yobj 00002715.yobj`): loads the character's
+  `M_Hair` mesh and solves the `Hair_bXX` tree with roots pinned to `J_Head`.
+- Combined cloth+hair output when both flags are supplied.
+
+Verified: body rig 23 mesh parts / 25,026 vertices / 89 bones; cloth
+`ch10002` 44 chains / 118 bones / 421 joints; hair `ch11202` 110 hair bones /
+48 roots / 249 joints. All three GLBs are 2,421 frames and validate with
+**0 errors**; FBX re-imports with the mesh and action. Textures are not
+included (they live in the PAC); materials and UVs are preserved for manual
+texturing.
 
 Full instructions, limitations and troubleshooting:
 [`docs/MESH-WORKFLOW.md`](docs/MESH-WORKFLOW.md).

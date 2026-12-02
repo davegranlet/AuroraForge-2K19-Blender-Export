@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0 – 2026-12-02
+
+- Added spring-bone cloth for selected garment/accessory meshes:
+  `--cloth`, `--cloth-meshes`, `--list-meshes`, stiffness/damping/iterations.
+- Cloth chains use blended body anchors and are baked to ordinary joint
+  animation; body meshes keep the clean 1.1.0 skin.
+- Added 2K19 hair simulation: `--hair-yobj` loads the companion
+  `M_Hair`/`Hair_bXX` YOBJ, pins 48 root chains to `J_Head`, solves the child
+  strands, and bakes to joint animation.
+- Added `yCS_hair` 16-byte UV support and non-finite UV sanitizing.
+- Cloth and hair can be enabled together; cloth mesh selection remains
+  character-specific.
+- Verified cloth on `ch10002` (44 chains / 118 bones) and hair on `ch11202`
+  (110 hair bones / 48 roots). Both full 2,421-frame GLBs validate with 0
+  errors; both pass FBX re-import.
+- Added hair/cloth workflow, acceptance data and limitations.
+
 ## 1.1.0 – 2026-12-02
 
 - Added `blender/aurora_2k19_yobj.py`: a self-contained 2K15-2K19 YOBJ
